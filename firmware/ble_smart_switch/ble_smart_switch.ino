@@ -17,8 +17,9 @@ const int CLOCK_PIN = 5;                  // 595 pin 11
 const int LATCH_PIN = 6;                  // 595 pin 12
 const bool RELAY_ACTIVE_LOW = true;
 
-const unsigned long DEBOUNCE_MS    = 30;
+const unsigned long DEBOUNCE_MS    = 50;
 const unsigned long QUICK_PRESS_MS = 3000;
+const unsigned long REFRESH_MS     = 100;   // rewrite the 595 this often
 
 const char *DEVICE_NAME  = "C3-Switch";
 const char *SERVICE_UUID = "7b1e0001-5c3a-4f1d-9a2b-3c4d5e6f7a80";
@@ -225,5 +226,12 @@ void setup() {
 void loop() {
   readPhoneCommands();
   readInputs();
+
+  // Correct the 595 if electrical noise has changed its outputs
+  static unsigned long lastRefresh = 0;
+  if (millis() - lastRefresh >= REFRESH_MS) {
+    lastRefresh = millis();
+    writeRelays();
+  }
   delay(5);
 }
