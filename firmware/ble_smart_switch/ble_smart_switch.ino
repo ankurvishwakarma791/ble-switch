@@ -17,6 +17,7 @@ const int CLOCK_PIN = 5;                  // 595 pin 11
 const int LATCH_PIN = 6;                  // 595 pin 12
 const bool RELAY_ACTIVE_LOW = true;
 
+const unsigned int  BIT_DELAY_US     = 10;    // larger = slower 595 transfer
 const unsigned long DEBOUNCE_MS    = 50;
 const unsigned long QUICK_PRESS_MS = 3000;
 const unsigned long REFRESH_MS     = 100;   // rewrite the 595 this often
@@ -87,11 +88,26 @@ void setRelays(uint8_t mask, bool on) {
   else    relays &= ~mask;
 }
 
+// Send one byte to the 595, most significant bit first, at a slow speed
+void sendByte(uint8_t value) {
+  for (int bit = 7; bit >= 0; bit--) {
+    digitalWrite(DATA_PIN, (value >> bit) & 1);
+    delayMicroseconds(BIT_DELAY_US);      // let the data settle
+    digitalWrite(CLOCK_PIN, HIGH);
+    delayMicroseconds(BIT_DELAY_US);
+    digitalWrite(CLOCK_PIN, LOW);
+    delayMicroseconds(BIT_DELAY_US);
+  }
+}
+
 void writeRelays() {
   uint8_t output = RELAY_ACTIVE_LOW ? (uint8_t)~relays : relays;
   digitalWrite(LATCH_PIN, LOW);
-  shiftOut(DATA_PIN, CLOCK_PIN, MSBFIRST, output);
-  digitalWrite(LATCH_PIN, HIGH);
+  sendByte(output);
+  delayMicroseconds(BIT_DELAY_US);
+  digitalWrite(LATCH_PIN, HIGH);          // outputs change here
+  delayMicroseconds(BIT_DELAY_US);
+  digitalWrite(LATCH_PIN, LOW);
 }
 
 // Drive the relays, save the state and tell the phone
