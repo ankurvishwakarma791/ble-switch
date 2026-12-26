@@ -35,6 +35,9 @@ Button button1 = { 0, HIGH, HIGH, 0 };  // GPIO0: relay 1
 Button button2 = { 1, HIGH, HIGH, 0 };  // GPIO1: relay 2
 Button button3 = { 3, HIGH, HIGH, 0 };  // GPIO3: relays 3 to 8
 
+Button button4 = { 10, HIGH, HIGH, 0 }; // GPIO10: relays 3 to 8 on
+Button button5 = { 7, HIGH, HIGH, 0 };  // GPIO7:  relays 3 to 8 off
+
 struct Command { uint8_t channel; uint8_t on; };  // channel 1-8, or 0 = all
 
 BLECharacteristic switchChar;
@@ -100,6 +103,8 @@ void setup() {
   pinMode(button1.pin, INPUT_PULLUP);
   pinMode(button2.pin, INPUT_PULLUP);
   pinMode(button3.pin, INPUT_PULLUP);
+  pinMode(button4.pin, INPUT_PULLUP);
+  pinMode(button5.pin, INPUT_PULLUP);
 
   prefs.begin("switch", false);
   states = prefs.getUChar("states", 0);
@@ -140,5 +145,7 @@ void loop() {
   if (button1.pressed()) { states ^= 0x01; publish(); }
   if (button2.pressed()) { states ^= 0x02; publish(); }
   if (button3.pressed()) { pressButton3(); publish(); }
+  if (button4.pressed()) { states |= 0xFC;  publish(); }
+  if (button5.pressed()) { states &= ~0xFC; publish(); }
   delay(5);
 }
