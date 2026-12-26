@@ -15,7 +15,7 @@ jobs:
         run: |
           URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index --additional-urls $URL
-          arduino-cli core install esp32:esp32 --additional-urls $URL
+          arduino-cli core install esp32:esp32@3.3.0 --additional-urls $URL
           arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir out firmware/ble_smart_switch
           cp out/ble_smart_switch.ino.merged.bin BleSwitch-firmware.bin
       - name: Publish
