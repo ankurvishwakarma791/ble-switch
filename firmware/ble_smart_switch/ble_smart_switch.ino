@@ -60,57 +60,49 @@ void publish() {
   Serial.printf("Relay mask: 0x%02X\n", states);
 }
 
-// Only one pair is on at a time: 3+4, then 5+6, then 7+8, then all off
-void stepGroup() {
-  uint8_t group = states & 0xFC;       // relays 3 to 8
-  uint8_t next;
-  if      (group == 0x0C) next = 0x30;  // relays 5 and 6
-  else if (group == 0x30) next = 0xC0;  // relays 7 and 8
-  else if (group == 0xC0) next = 0x00;  // all off
-  else                    next = 0x0C;  // relays 3 and 4
-  states = (states & 0x03) | next;      // leave relays 1 and 2 alone
-}
-
-// Quick press (within 3 s of the last one): next step.
-// Later press: turn relays 3 to 8 off, or start again if they are already off.
-void pressButton3() {
-  static unsigned long lastPress = 0;
-  unsigned long now = millis();
-  bool quick = lastPress != 0 && now - lastPress <= 3000;
-  lastPress = now;
-
-  if (!quick && (states & 0xFC)) states &= ~0xFC;
-  else                           stepGroup();
-}
-
-// Same 3 s rule as button 3, with a longer cycle:
-// all six, then one pair at a time, then two pairs at a time, then all off
-const uint8_t CYCLE5[] = {
-  0xFC,               // relays 3 to 8
+// Cycles for relays 3 to 8 (the last entry is all off)
+const uint8_t CYCLE3[] = {
   0x0C, 0x30, 0xC0,   // 3+4, 5+6, 7+8
   0x3C, 0xF0, 0xCC,   // 3-6, 5-8, 3+4+7+8
-  0x00                // all off
+  0x00
+};
+const uint8_t CYCLE5[] = {
+  0xFC,               // all six first
+  0x0C, 0x30, 0xC0,
+  0x3C, 0xF0, 0xCC,
+  0x00
 };
 
-void pressButton5() {
-  static unsigned long lastPress = 0;
+// Quick press (within 3 s of the last one): next step of the cycle.
+// Later press: turn relays 3 to 8 off, or start again if they are already off.
+void pressCycle(const uint8_t *cycle, int count, unsigned long &lastPress) {
   unsigned long now = millis();
   bool quick = lastPress != 0 && now - lastPress <= 3000;
   lastPress = now;
 
   uint8_t group = states & 0xFC;
-  uint8_t next = 0xFC;
+  uint8_t next = cycle[0];
   if (!quick) {
     if (group) next = 0x00;
   } else {
-    for (int i = 0; i < (int)sizeof(CYCLE5); i++) {
-      if (CYCLE5[i] == group) {
-        next = CYCLE5[(i + 1) % sizeof(CYCLE5)];
+    for (int i = 0; i < count; i++) {
+      if (cycle[i] == group) {
+        next = cycle[(i + 1) % count];
         break;
       }
     }
   }
-  states = (states & 0x03) | next;
+  states = (states & 0x03) | next;      // leave relays 1 and 2 alone
+}
+
+void pressButton3() {
+  static unsigned long lastPress = 0;
+  pressCycle(CYCLE3, sizeof(CYCLE3), lastPress);
+}
+
+void pressButton5() {
+  static unsigned long lastPress = 0;
+  pressCycle(CYCLE5, sizeof(CYCLE5), lastPress);
 }
 
 void onSwitchWrite(BLECharacteristic &c, const BLEConnInfo &conn) {
