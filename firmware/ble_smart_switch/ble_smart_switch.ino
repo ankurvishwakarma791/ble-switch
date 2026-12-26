@@ -1,12 +1,12 @@
 /*
   8-channel BLE smart switch
-  ESP32-C3 + 74HC595 (OE tied to GND), ESP32 core 4.0.0
+  ESP32-C3 + 74HC595, ESP32 core 4.0.0
 
   Switch 1  GPIO0   latching   relay 1 on/off
   Switch 2  GPIO1   latching   relay 2 on/off
   Button 3  GPIO3   push       cycles relays 3-8
   Switch 4  GPIO10  latching   relays 3-8 on/off
-  Button 5  GPIO7   push       cycles relays 3-8, starting with all on
+  Button 5  GPIO20  push       cycles relays 3-8, starting with all on
 */
 #include <BLE.h>
 #include <Preferences.h>
@@ -15,6 +15,7 @@
 const int DATA_PIN  = 4;                  // 595 pin 14
 const int CLOCK_PIN = 5;                  // 595 pin 11
 const int LATCH_PIN = 6;                  // 595 pin 12
+const int OE_PIN    = 7;                  // 595 pin 13, LOW = outputs on
 const bool RELAY_ACTIVE_LOW = true;
 
 const unsigned int  BIT_DELAY_US     = 10;    // larger = slower 595 transfer
@@ -73,7 +74,7 @@ struct Command {                          // received from the phone
 };
 
 // ---------- State ----------
-Input switch1(0), switch2(1), button3(3), switch4(10), button5(7);
+Input switch1(0), switch2(1), button3(3), switch4(10), button5(20);
 unsigned long lastPress3 = 0;
 unsigned long lastPress5 = 0;
 
@@ -217,6 +218,10 @@ void startBluetooth() {
 void setup() {
   Serial.begin(115200);
 
+  // Keep the relays off until the 595 holds valid data
+  digitalWrite(OE_PIN, HIGH);
+  pinMode(OE_PIN, OUTPUT);
+
   pinMode(DATA_PIN, OUTPUT);
   pinMode(CLOCK_PIN, OUTPUT);
   pinMode(LATCH_PIN, OUTPUT);
@@ -234,6 +239,7 @@ void setup() {
   setRelays(RELAY_2, switch2.isClosed());
   if (switch4.isClosed()) setRelays(RELAYS_3_TO_8, true);
   writeRelays();
+  digitalWrite(OE_PIN, LOW);              // now enable the outputs
 
   commands = xQueueCreate(16, sizeof(Command));
   startBluetooth();
