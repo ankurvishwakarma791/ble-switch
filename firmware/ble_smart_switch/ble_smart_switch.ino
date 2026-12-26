@@ -5,11 +5,35 @@
 const int DATA_PIN   = 4;   // 595 pin 14 (SER)
 const int CLOCK_PIN  = 5;   // 595 pin 11 (SRCLK)
 const int LATCH_PIN  = 6;   // 595 pin 12 (RCLK)
-const int BUTTON_PIN = 10;  // "all off" button to GND
 const bool RELAY_ACTIVE_LOW = true;  // usual for 8-channel relay modules
 
 #define SERVICE_UUID "7b1e0001-5c3a-4f1d-9a2b-3c4d5e6f7a80"
 #define SWITCH_UUID  "7b1e0002-5c3a-4f1d-9a2b-3c4d5e6f7a80"
+
+// Push button between a GPIO and GND, with debouncing
+struct Button {
+  int pin;
+  bool lastReading;
+  bool stable;
+  unsigned long changedAt;
+
+  bool pressed() {           // true once for each press
+    bool reading = digitalRead(pin);
+    if (reading != lastReading) {
+      lastReading = reading;
+      changedAt = millis();
+    }
+    if (millis() - changedAt > 30 && reading != stable) {
+      stable = reading;
+      return stable == LOW;
+    }
+    return false;
+  }
+};
+
+Button button1 = { 0, HIGH, HIGH, 0 };  // GPIO0: relay 1
+Button button2 = { 1, HIGH, HIGH, 0 };  // GPIO1: relay 2
+Button button3 = { 3, HIGH, HIGH, 0 };  // GPIO3: relays 3 to 8
 
 struct Command { uint8_t channel; uint8_t on; };  // channel 1-8, or 0 = all
 
@@ -33,6 +57,14 @@ void publish() {
   Serial.printf("Relay mask: 0x%02X\n", states);
 }
 
+// Each press adds the next pair; the press after the last pair turns all six off
+void stepGroup() {
+  if      ((states & 0x0C) != 0x0C) states |= 0x0C;   // relays 3 and 4
+  else if ((states & 0x30) != 0x30) states |= 0x30;   // relays 5 and 6
+  else if ((states & 0xC0) != 0xC0) states |= 0xC0;   // relays 7 and 8
+  else                              states &= ~0xFC;  // relays 3 to 8 off
+}
+
 void onSwitchWrite(BLECharacteristic &c, const BLEConnInfo &conn) {
   size_t len = 0;
   const uint8_t *d = c.getValue(&len);
@@ -50,7 +82,9 @@ void setup() {
   pinMode(DATA_PIN, OUTPUT);
   pinMode(CLOCK_PIN, OUTPUT);
   pinMode(LATCH_PIN, OUTPUT);
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(button1.pin, INPUT_PULLUP);
+  pinMode(button2.pin, INPUT_PULLUP);
+  pinMode(button3.pin, INPUT_PULLUP);
 
   prefs.begin("switch", false);
   states = prefs.getUChar("states", 0);
@@ -88,20 +122,8 @@ void loop() {
     publish();
   }
 
-  // Debounced "all off" button
-  static bool lastReading = HIGH, stable = HIGH;
-  static unsigned long changedAt = 0;
-  bool reading = digitalRead(BUTTON_PIN);
-  if (reading != lastReading) {
-    lastReading = reading;
-    changedAt = millis();
-  }
-  if (millis() - changedAt > 30 && reading != stable) {
-    stable = reading;
-    if (stable == LOW) {
-      states = 0;
-      publish();
-    }
-  }
+  if (button1.pressed()) { states ^= 0x01; publish(); }
+  if (button2.pressed()) { states ^= 0x02; publish(); }
+  if (button3.pressed()) { stepGroup();    publish(); }
   delay(5);
 }
