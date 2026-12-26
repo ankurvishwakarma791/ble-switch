@@ -5,7 +5,6 @@
 const int DATA_PIN   = 4;   // 595 pin 14 (SER)
 const int CLOCK_PIN  = 5;   // 595 pin 11 (SRCLK)
 const int LATCH_PIN  = 6;   // 595 pin 12 (RCLK)
-const int OE_PIN     = 7;   // 595 pin 13 (OE, active low)
 const int BUTTON_PIN = 10;  // "all off" button to GND
 const bool RELAY_ACTIVE_LOW = true;  // usual for 8-channel relay modules
 
@@ -48,9 +47,6 @@ void onSwitchWrite(BLECharacteristic &c, const BLEConnInfo &conn) {
 void setup() {
   Serial.begin(115200);
 
-  // Keep the 595 outputs disabled until it holds valid data
-  digitalWrite(OE_PIN, HIGH);
-  pinMode(OE_PIN, OUTPUT);
   pinMode(DATA_PIN, OUTPUT);
   pinMode(CLOCK_PIN, OUTPUT);
   pinMode(LATCH_PIN, OUTPUT);
@@ -59,7 +55,6 @@ void setup() {
   prefs.begin("switch", false);
   states = prefs.getUChar("states", 0);
   writeRegister();
-  digitalWrite(OE_PIN, LOW);
 
   commands = xQueueCreate(16, sizeof(Command));
 
