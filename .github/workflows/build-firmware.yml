@@ -1,0 +1,24 @@
+name: Build firmware
+on:
+  push:
+    paths: ['firmware/**', '.github/workflows/build-firmware.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Compile
+        run: |
+          URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls $URL
+          arduino-cli core install esp32:esp32 --additional-urls $URL
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir out firmware/ble_smart_switch
+          cp out/ble_smart_switch.ino.merged.bin BleSwitch-firmware.bin
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "firmware-${{ github.run_number }}" BleSwitch-firmware.bin --title "Firmware ${{ github.run_number }}" --notes "ESP32-C3 merged image, flash at address 0x0"
