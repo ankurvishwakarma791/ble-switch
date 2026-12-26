@@ -17,7 +17,15 @@ struct Button {
   bool stable;
   unsigned long changedAt;
 
-  bool pressed() {           // true once for each press
+  void begin() {
+    pinMode(pin, INPUT_PULLUP);
+    delay(5);
+    lastReading = stable = digitalRead(pin);
+  }
+
+  bool isOn() { return stable == LOW; }   // switch closed to GND
+
+  bool changed() {           // true once each time the switch moves
     bool reading = digitalRead(pin);
     if (reading != lastReading) {
       lastReading = reading;
@@ -25,9 +33,13 @@ struct Button {
     }
     if (millis() - changedAt > 30 && reading != stable) {
       stable = reading;
-      return stable == LOW;
+      return true;
     }
     return false;
+  }
+
+  bool pressed() {           // for push buttons: true once per press
+    return changed() && isOn();
   }
 };
 
@@ -122,14 +134,19 @@ void setup() {
   pinMode(DATA_PIN, OUTPUT);
   pinMode(CLOCK_PIN, OUTPUT);
   pinMode(LATCH_PIN, OUTPUT);
-  pinMode(button1.pin, INPUT_PULLUP);
-  pinMode(button2.pin, INPUT_PULLUP);
+  button1.begin();
+  button2.begin();
   pinMode(button3.pin, INPUT_PULLUP);
-  pinMode(button4.pin, INPUT_PULLUP);
+  button4.begin();
   pinMode(button5.pin, INPUT_PULLUP);
 
   prefs.begin("switch", false);
   states = prefs.getUChar("states", 0);
+
+  // Latching switches: match their position at power-up
+  if (button1.isOn()) states |= 0x01; else states &= ~0x01;
+  if (button2.isOn()) states |= 0x02; else states &= ~0x02;
+  if (button4.isOn()) states |= 0xFC;
   writeRegister();
 
   commands = xQueueCreate(16, sizeof(Command));
@@ -164,10 +181,19 @@ void loop() {
     publish();
   }
 
-  if (button1.pressed()) { states ^= 0x01; publish(); }
-  if (button2.pressed()) { states ^= 0x02; publish(); }
+  if (button1.changed()) {
+    if (button1.isOn()) states |= 0x01; else states &= ~0x01;
+    publish();
+  }
+  if (button2.changed()) {
+    if (button2.isOn()) states |= 0x02; else states &= ~0x02;
+    publish();
+  }
   if (button3.pressed()) { pressButton3(); publish(); }
-  if (button4.pressed()) { states |= 0xFC;  publish(); }
+  if (button4.changed()) {
+    if (button4.isOn()) states |= 0xFC; else states &= ~0xFC;
+    publish();
+  }
   if (button5.pressed()) { pressButton5();  publish(); }
   delay(5);
 }
