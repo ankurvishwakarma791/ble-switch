@@ -65,6 +65,18 @@ void stepGroup() {
   else                              states &= ~0xFC;  // relays 3 to 8 off
 }
 
+// Quick press (within 3 s of the last one): next step.
+// Later press: turn relays 3 to 8 off, or start again if they are already off.
+void pressButton3() {
+  static unsigned long lastPress = 0;
+  unsigned long now = millis();
+  bool quick = lastPress != 0 && now - lastPress <= 3000;
+  lastPress = now;
+
+  if (!quick && (states & 0xFC)) states &= ~0xFC;
+  else                           stepGroup();
+}
+
 void onSwitchWrite(BLECharacteristic &c, const BLEConnInfo &conn) {
   size_t len = 0;
   const uint8_t *d = c.getValue(&len);
@@ -124,6 +136,6 @@ void loop() {
 
   if (button1.pressed()) { states ^= 0x01; publish(); }
   if (button2.pressed()) { states ^= 0x02; publish(); }
-  if (button3.pressed()) { stepGroup();    publish(); }
+  if (button3.pressed()) { pressButton3(); publish(); }
   delay(5);
 }
