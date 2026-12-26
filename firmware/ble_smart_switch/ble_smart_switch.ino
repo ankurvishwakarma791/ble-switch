@@ -1,7 +1,5 @@
-// 8-channel BLE smart switch: ESP32-C3 + 74HC595 (Arduino-ESP32 core 3.x)
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLE2902.h>
+// 8-channel BLE smart switch: ESP32-C3 + 74HC595 (Arduino-ESP32 core 4.0.0)
+#include <BLE.h>
 #include <Preferences.h>
 
 const int DATA_PIN   = 4;   // 595 pin 14 (SER)
@@ -16,7 +14,7 @@ const bool RELAY_ACTIVE_LOW = true;  // usual for 8-channel relay modules
 
 struct Command { uint8_t channel; uint8_t on; };  // channel 1-8, or 0 = all
 
-BLECharacteristic *switchChar;
+BLECharacteristic switchChar;
 Preferences prefs;
 QueueHandle_t commands;
 uint8_t states = 0;          // bit 0 = relay 1 ... bit 7 = relay 8
@@ -31,30 +29,21 @@ void writeRegister() {
 void publish() {
   writeRegister();
   prefs.putUChar("states", states);
-  switchChar->setValue(&states, 1);
-  switchChar->notify();
+  switchChar.setValue(&states, 1);
+  switchChar.notify();
   Serial.printf("Relay mask: 0x%02X\n", states);
 }
 
-class SwitchCallbacks : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic *c) override {
-    if (c->getLength() == 2) {
-      uint8_t *d = c->getData();
-      if (d[0] <= 8 && d[1] <= 1) {
-        Command cmd = { d[0], d[1] };
-        xQueueSend(commands, &cmd, 0);
-      }
-    }
-    // A write replaces the stored value, so put the real state back
-    c->setValue(&states, 1);
+void onSwitchWrite(BLECharacteristic &c, const BLEConnInfo &conn) {
+  size_t len = 0;
+  const uint8_t *d = c.getValue(&len);
+  if (len == 2 && d[0] <= 8 && d[1] <= 1) {
+    Command cmd = { d[0], d[1] };
+    xQueueSend(commands, &cmd, 0);
   }
-};
-
-class ServerCallbacks : public BLEServerCallbacks {
-  void onDisconnect(BLEServer *s) override {
-    BLEDevice::startAdvertising();
-  }
-};
+  // A write replaces the stored value, so put the real state back
+  c.setValue(&states, 1);
+}
 
 void setup() {
   Serial.begin(115200);
@@ -74,25 +63,25 @@ void setup() {
 
   commands = xQueueCreate(16, sizeof(Command));
 
-  BLEDevice::init("C3-Switch");
-  BLEServer *server = BLEDevice::createServer();
-  server->setCallbacks(new ServerCallbacks());
+  BLE.begin("C3-Switch");
+  BLEServer server = BLE.createServer();
+  server.onDisconnect([](BLEServer s, const BLEConnInfo &conn, uint8_t reason) {
+    BLE.startAdvertising();
+  });
 
-  BLEService *service = server->createService(SERVICE_UUID);
-  switchChar = service->createCharacteristic(
-      SWITCH_UUID,
-      BLECharacteristic::PROPERTY_READ |
-      BLECharacteristic::PROPERTY_WRITE |
-      BLECharacteristic::PROPERTY_NOTIFY);
-  switchChar->addDescriptor(new BLE2902());
-  switchChar->setCallbacks(new SwitchCallbacks());
-  switchChar->setValue(&states, 1);
-  service->start();
+  BLEService service = server.createService(BLEUUID(SERVICE_UUID));
+  switchChar = service.createCharacteristic(
+      BLEUUID(SWITCH_UUID),
+      BLEProperty::Read | BLEProperty::Write | BLEProperty::Notify,
+      BLEPermission::ReadWriteOpen);
+  switchChar.onWrite(onSwitchWrite);
+  switchChar.setValue(&states, 1);
+  server.start();
 
-  BLEAdvertising *adv = BLEDevice::getAdvertising();
-  adv->addServiceUUID(SERVICE_UUID);
-  adv->setScanResponse(true);
-  BLEDevice::startAdvertising();
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.addServiceUUID(BLEUUID(SERVICE_UUID));
+  adv.setScanResponse(true);
+  adv.start();
 }
 
 void loop() {
