@@ -36,7 +36,7 @@ Button button2 = { 1, HIGH, HIGH, 0 };  // GPIO1: relay 2
 Button button3 = { 3, HIGH, HIGH, 0 };  // GPIO3: relays 3 to 8
 
 Button button4 = { 10, HIGH, HIGH, 0 }; // GPIO10: relays 3 to 8 on
-Button button5 = { 7, HIGH, HIGH, 0 };  // GPIO7:  all on, then pairs
+Button button5 = { 7, HIGH, HIGH, 0 };  // GPIO7:  all, pairs, two pairs
 
 struct Command { uint8_t channel; uint8_t on; };  // channel 1-8, or 0 = all
 
@@ -83,8 +83,15 @@ void pressButton3() {
   else                           stepGroup();
 }
 
-// Same 3 s rule as button 3, but the cycle starts with all of 3 to 8 on:
-// all on, then 3+4, then 5+6, then 7+8, then all off
+// Same 3 s rule as button 3, with a longer cycle:
+// all six, then one pair at a time, then two pairs at a time, then all off
+const uint8_t CYCLE5[] = {
+  0xFC,               // relays 3 to 8
+  0x0C, 0x30, 0xC0,   // 3+4, 5+6, 7+8
+  0x3C, 0xF0, 0xCC,   // 3-6, 5-8, 3+4+7+8
+  0x00                // all off
+};
+
 void pressButton5() {
   static unsigned long lastPress = 0;
   unsigned long now = millis();
@@ -92,13 +99,17 @@ void pressButton5() {
   lastPress = now;
 
   uint8_t group = states & 0xFC;
-  uint8_t next;
-  if (!quick)             next = group ? 0x00 : 0xFC;
-  else if (group == 0xFC) next = 0x0C;
-  else if (group == 0x0C) next = 0x30;
-  else if (group == 0x30) next = 0xC0;
-  else if (group == 0xC0) next = 0x00;
-  else                    next = 0xFC;
+  uint8_t next = 0xFC;
+  if (!quick) {
+    if (group) next = 0x00;
+  } else {
+    for (int i = 0; i < (int)sizeof(CYCLE5); i++) {
+      if (CYCLE5[i] == group) {
+        next = CYCLE5[(i + 1) % sizeof(CYCLE5)];
+        break;
+      }
+    }
+  }
   states = (states & 0x03) | next;
 }
 
