@@ -57,12 +57,15 @@ void publish() {
   Serial.printf("Relay mask: 0x%02X\n", states);
 }
 
-// Each press adds the next pair; the press after the last pair turns all six off
+// Only one pair is on at a time: 3+4, then 5+6, then 7+8, then all off
 void stepGroup() {
-  if      ((states & 0x0C) != 0x0C) states |= 0x0C;   // relays 3 and 4
-  else if ((states & 0x30) != 0x30) states |= 0x30;   // relays 5 and 6
-  else if ((states & 0xC0) != 0xC0) states |= 0xC0;   // relays 7 and 8
-  else                              states &= ~0xFC;  // relays 3 to 8 off
+  uint8_t group = states & 0xFC;       // relays 3 to 8
+  uint8_t next;
+  if      (group == 0x0C) next = 0x30;  // relays 5 and 6
+  else if (group == 0x30) next = 0xC0;  // relays 7 and 8
+  else if (group == 0xC0) next = 0x00;  // all off
+  else                    next = 0x0C;  // relays 3 and 4
+  states = (states & 0x03) | next;      // leave relays 1 and 2 alone
 }
 
 // Quick press (within 3 s of the last one): next step.
