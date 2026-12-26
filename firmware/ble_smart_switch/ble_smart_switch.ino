@@ -36,7 +36,7 @@ Button button2 = { 1, HIGH, HIGH, 0 };  // GPIO1: relay 2
 Button button3 = { 3, HIGH, HIGH, 0 };  // GPIO3: relays 3 to 8
 
 Button button4 = { 10, HIGH, HIGH, 0 }; // GPIO10: relays 3 to 8 on
-Button button5 = { 7, HIGH, HIGH, 0 };  // GPIO7:  relays 3 to 8 off
+Button button5 = { 7, HIGH, HIGH, 0 };  // GPIO7:  all on, then pairs
 
 struct Command { uint8_t channel; uint8_t on; };  // channel 1-8, or 0 = all
 
@@ -81,6 +81,25 @@ void pressButton3() {
 
   if (!quick && (states & 0xFC)) states &= ~0xFC;
   else                           stepGroup();
+}
+
+// Same 3 s rule as button 3, but the cycle starts with all of 3 to 8 on:
+// all on, then 3+4, then 5+6, then 7+8, then all off
+void pressButton5() {
+  static unsigned long lastPress = 0;
+  unsigned long now = millis();
+  bool quick = lastPress != 0 && now - lastPress <= 3000;
+  lastPress = now;
+
+  uint8_t group = states & 0xFC;
+  uint8_t next;
+  if (!quick)             next = group ? 0x00 : 0xFC;
+  else if (group == 0xFC) next = 0x0C;
+  else if (group == 0x0C) next = 0x30;
+  else if (group == 0x30) next = 0xC0;
+  else if (group == 0xC0) next = 0x00;
+  else                    next = 0xFC;
+  states = (states & 0x03) | next;
 }
 
 void onSwitchWrite(BLECharacteristic &c, const BLEConnInfo &conn) {
@@ -146,6 +165,6 @@ void loop() {
   if (button2.pressed()) { states ^= 0x02; publish(); }
   if (button3.pressed()) { pressButton3(); publish(); }
   if (button4.pressed()) { states |= 0xFC;  publish(); }
-  if (button5.pressed()) { states &= ~0xFC; publish(); }
+  if (button5.pressed()) { pressButton5();  publish(); }
   delay(5);
 }
