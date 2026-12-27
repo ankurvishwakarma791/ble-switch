@@ -25,6 +25,10 @@ const char *DEVICE_NAME  = "C3-Switch";
 const char *SERVICE_UUID = "7b1e0001-5c3a-4f1d-9a2b-3c4d5e6f7a80";
 const char *SWITCH_UUID  = "7b1e0002-5c3a-4f1d-9a2b-3c4d5e6f7a80";
 
+// 6-digit PIN the phone asks for when pairing. CHANGE THIS.
+// (A PIN cannot start with 0.)
+const uint32_t PAIRING_PIN = 123456;
+
 // ---------- Relay masks (bit 0 = relay 1) ----------
 const uint8_t RELAY_1       = 0x01;
 const uint8_t RELAY_2       = 0x02;
@@ -177,6 +181,12 @@ void readPhoneCommands() {
 void startBluetooth() {
   BLE.begin(DEVICE_NAME);
 
+  // Require PIN pairing, and remember paired phones
+  BLESecurity security = BLE.getSecurity();
+  security.setStaticPassKey(PAIRING_PIN);
+  security.setIOCapability(BLEIOCapability::DisplayOnly);
+  security.setAuthenticationMode(true, true, true);  // bonding, PIN, secure
+
   BLEServer server = BLE.createServer();
   server.onDisconnect([](BLEServer s, const BLEConnInfo &conn, uint8_t reason) {
     BLE.startAdvertising();
@@ -186,7 +196,7 @@ void startBluetooth() {
   switchChar = service.createCharacteristic(
       BLEUUID(SWITCH_UUID),
       BLEProperty::Read | BLEProperty::Write | BLEProperty::Notify,
-      BLEPermission::ReadWriteOpen);
+      BLEPermission::ReadWriteAuthenticated);
   switchChar.onWrite(onPhoneWrite);
   switchChar.setValue(&relays, 1);
   server.start();

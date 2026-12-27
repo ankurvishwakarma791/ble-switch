@@ -7,6 +7,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.*
 import android.bluetooth.le.*
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -103,6 +106,25 @@ class MainActivity : Activity() {
             addView(root)
         })
         setControls(false)
+        registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+    }
+
+    // Android shows the PIN box itself and remembers the phone once paired
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val g = gatt ?: return
+            val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+            if (device?.address != g.device.address) return
+            val before = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
+            val now = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+            if (now == BluetoothDevice.BOND_BONDED) {
+                status.text = "Connecting..."
+                g.discoverServices()
+            } else if (now == BluetoothDevice.BOND_NONE && before == BluetoothDevice.BOND_BONDING) {
+                stoppedByUser = true
+                disconnect("Pairing failed. Check the PIN and tap Connect.")
+            }
+        }
     }
 
     // Connect automatically when the app is opened or brought back
@@ -291,7 +313,7 @@ class MainActivity : Activity() {
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, code: Int, state: Int) = onMain(g) {
             if (code == BluetoothGatt.GATT_SUCCESS && state == BluetoothProfile.STATE_CONNECTED)
-                g.discoverServices()
+                pairThenDiscover(g)
             else disconnect("Connection lost")
         }
 
@@ -313,15 +335,15 @@ class MainActivity : Activity() {
 
         // Android 12 and older
         override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, code: Int) {
-            val v = c.value?.clone() ?: return
-            if (code == BluetoothGatt.GATT_SUCCESS) onMain(g) { ready(v) }
+            val v = c.value?.clone() ?: ByteArray(0)
+            onMain(g) { if (code == BluetoothGatt.GATT_SUCCESS) ready(v) else readFailed() }
         }
 
         // Android 13 and newer
         override fun onCharacteristicRead(
             g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, code: Int
         ) {
-            if (code == BluetoothGatt.GATT_SUCCESS) onMain(g) { ready(value) }
+            onMain(g) { if (code == BluetoothGatt.GATT_SUCCESS) ready(value) else readFailed() }
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
@@ -338,6 +360,22 @@ class MainActivity : Activity() {
                 writing = false
                 writeNext()
             }
+    }
+
+    private fun pairThenDiscover(g: BluetoothGatt) {
+        when (g.device.bondState) {
+            BluetoothDevice.BOND_BONDED -> g.discoverServices()
+            BluetoothDevice.BOND_BONDING -> status.text = "Enter the PIN to pair"
+            else -> {
+                status.text = "Enter the PIN to pair"
+                if (!g.device.createBond()) disconnect("Could not start pairing")
+            }
+        }
+    }
+
+    private fun readFailed() {
+        stoppedByUser = true
+        disconnect("Not allowed. Forget C3-Switch in Bluetooth settings, then connect.")
     }
 
     private fun ready(value: ByteArray) {
@@ -390,6 +428,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(bondReceiver)
         stopScan()
         disconnect("Disconnected")
         super.onDestroy()
