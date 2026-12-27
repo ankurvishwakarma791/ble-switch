@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private var characteristic: BluetoothGattCharacteristic? = null
     private val queue = ArrayDeque<ByteArray>()
     private var writing = false
+    private var stoppedByUser = false // true after tapping Disconnect
     private var mask = 0 // relay states reported by the board
 
     private lateinit var status: TextView
@@ -69,7 +70,15 @@ class MainActivity : Activity() {
             stateListAnimator = null
             setTextColor(Color.WHITE)
             background = rounded(ACCENT, 28)
-            setOnClickListener { if (gatt == null) start() else disconnect("Disconnected") }
+            setOnClickListener {
+                if (gatt == null) {
+                    stoppedByUser = false
+                    start()
+                } else {
+                    stoppedByUser = true
+                    disconnect("Disconnected")
+                }
+            }
         }
         root.addView(connectButton, spaced(16, dp(56)))
 
@@ -94,6 +103,19 @@ class MainActivity : Activity() {
             addView(root)
         })
         setControls(false)
+    }
+
+    // Connect automatically when the app is opened or brought back
+    override fun onStart() {
+        super.onStart()
+        if (!stoppedByUser && gatt == null && scanner == null) start()
+    }
+
+    // Carry on connecting once the user has turned Bluetooth on
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 2) return
+        if (resultCode == RESULT_OK) start() else status.text = "Bluetooth is off"
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -214,7 +236,7 @@ class MainActivity : Activity() {
             return
         }
         if (adapter == null || !adapter.isEnabled) {
-            startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 2)
             return
         }
         scanner = adapter.bluetoothLeScanner
