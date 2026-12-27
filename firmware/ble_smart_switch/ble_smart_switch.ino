@@ -18,10 +18,8 @@ const int LATCH_PIN = 6;                  // 595 pin 12
 const int OE_PIN    = 7;                  // 595 pin 13, LOW = outputs on
 const bool RELAY_ACTIVE_LOW = true;
 
-const unsigned int  BIT_DELAY_US     = 10;    // larger = slower 595 transfer
 const unsigned long DEBOUNCE_MS    = 50;
 const unsigned long QUICK_PRESS_MS = 3000;
-const unsigned long REFRESH_MS     = 100;   // rewrite the 595 this often
 
 const char *DEVICE_NAME  = "C3-Switch";
 const char *SERVICE_UUID = "7b1e0001-5c3a-4f1d-9a2b-3c4d5e6f7a80";
@@ -89,26 +87,11 @@ void setRelays(uint8_t mask, bool on) {
   else    relays &= ~mask;
 }
 
-// Send one byte to the 595, most significant bit first, at a slow speed
-void sendByte(uint8_t value) {
-  for (int bit = 7; bit >= 0; bit--) {
-    digitalWrite(DATA_PIN, (value >> bit) & 1);
-    delayMicroseconds(BIT_DELAY_US);      // let the data settle
-    digitalWrite(CLOCK_PIN, HIGH);
-    delayMicroseconds(BIT_DELAY_US);
-    digitalWrite(CLOCK_PIN, LOW);
-    delayMicroseconds(BIT_DELAY_US);
-  }
-}
-
 void writeRelays() {
   uint8_t output = RELAY_ACTIVE_LOW ? (uint8_t)~relays : relays;
   digitalWrite(LATCH_PIN, LOW);
-  sendByte(output);
-  delayMicroseconds(BIT_DELAY_US);
-  digitalWrite(LATCH_PIN, HIGH);          // outputs change here
-  delayMicroseconds(BIT_DELAY_US);
-  digitalWrite(LATCH_PIN, LOW);
+  shiftOut(DATA_PIN, CLOCK_PIN, MSBFIRST, output);
+  digitalWrite(LATCH_PIN, HIGH);
 }
 
 // Drive the relays, save the state and tell the phone
@@ -248,12 +231,5 @@ void setup() {
 void loop() {
   readPhoneCommands();
   readInputs();
-
-  // Correct the 595 if electrical noise has changed its outputs
-  static unsigned long lastRefresh = 0;
-  if (millis() - lastRefresh >= REFRESH_MS) {
-    lastRefresh = millis();
-    writeRelays();
-  }
   delay(5);
 }
