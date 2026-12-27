@@ -92,7 +92,7 @@ class MainActivity : Activity() {
 
         // Relays 3 to 8, with their own all on / all off
         val group = card("Lights")
-        for (ch in 3..7 step 2) group.addView(tileRow(ch, ch + 1), spaced(12))
+        for (ch in 7 downTo 3 step 2) group.addView(tileRow(ch, ch + 1), spaced(12))
         val row = LinearLayout(this)
         row.addView(action("All lights on") { (3..8).forEach { send(it, true) } }, half(true))
         row.addView(action("All lights off") { (3..8).forEach { send(it, false) } }, half(false))
