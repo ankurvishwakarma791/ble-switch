@@ -29,6 +29,8 @@ const char *SWITCH_UUID  = "7b1e0002-5c3a-4f1d-9a2b-3c4d5e6f7a80";
 // (A PIN cannot start with 0.)
 const uint32_t PAIRING_PIN = 123456;
 
+const int MAX_PHONES = 2;                 // phones connected at once
+
 // ---------- Relay masks (bit 0 = relay 1) ----------
 const uint8_t RELAY_1       = 0x01;
 const uint8_t RELAY_2       = 0x02;
@@ -188,6 +190,10 @@ void startBluetooth() {
   security.setAuthenticationMode(true, true, true);  // bonding, PIN, secure
 
   BLEServer server = BLE.createServer();
+  // Advertising stops when a phone connects, so restart it while there is room
+  server.onConnect([](BLEServer s, const BLEConnInfo &conn) {
+    if (s.getConnectedCount() < MAX_PHONES) BLE.startAdvertising();
+  });
   server.onDisconnect([](BLEServer s, const BLEConnInfo &conn, uint8_t reason) {
     BLE.startAdvertising();
   });
