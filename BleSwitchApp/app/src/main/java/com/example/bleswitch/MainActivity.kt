@@ -3,12 +3,6 @@ package com.example.bleswitch
 import android.Manifest
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
-import android.view.View
-import android.view.animation.LinearInterpolator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.*
@@ -23,6 +17,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.*
 import android.view.Gravity
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.widget.*
 import java.util.UUID
 
@@ -36,11 +31,6 @@ private val TILE = Color.parseColor("#262D47")
 private val ACCENT = Color.parseColor("#3D7BFF")
 private val GREEN = Color.parseColor("#2ECC71")
 private val MUTED = Color.parseColor("#9AA3BF")
-
-private val BACKGROUND = Color.parseColor("#0F172A")
-private val CARD = Color.parseColor("#1E293B")
-private val MUTED = Color.parseColor("#94A3B8")
-private val ACCENT = Color.parseColor("#2563EB")
 
 @SuppressLint("MissingPermission") // permissions are checked in start()
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -56,128 +46,158 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var connectButton: Button
-    private val cards = mutableListOf<Card>()      // index 0 = relay 1
-    private val groupButtons = mutableListOf<Button>()
-    private var mask = 0
+    private val tiles = mutableMapOf<Int, Tile>()
 
-    private class Card(
-        val view: LinearLayout, val icon: ImageView, val label: TextView,
-        val state: TextView, val onColor: Int, val spin: ObjectAnimator?
+    private class Tile(
+        val view: LinearLayout, val icon: ImageView, val state: TextView, val spin: ObjectAnimator?
     )
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun rounded(color: Int, radius: Int = 20) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
-    }
-
-    private fun label(value: String, size: Float, color: Int) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
-        gravity = Gravity.CENTER
-    }
-
-    private fun pill(value: String, color: Int, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        background = rounded(color, 24)
-        stateListAnimator = null
-        setOnClickListener { action() }
-    }
-
-    private fun card(name: String, iconRes: Int, onColor: Int, channel: Int, spins: Boolean): Card {
-        val icon = ImageView(this).apply { setImageResource(iconRes) }
-        val title = label(name, 16f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }
-        val state = label("Off", 13f, MUTED)
-        val view = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(18), dp(8), dp(16))
-            addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)))
-            addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-            addView(state, LinearLayout.LayoutParams(-1, -2))
-            setOnClickListener { send(channel, mask and (1 shl (channel - 1)) == 0) }
-        }
-        val spin = if (!spins) null else
-            ObjectAnimator.ofFloat(icon, View.ROTATION, 0f, 360f).apply {
-                duration = 900
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-            }
-        return Card(view, icon, title, state, onColor, spin)
-    }
-
-    private fun addRow(parent: LinearLayout, row: List<Card>) {
-        val line = LinearLayout(this)
-        for (c in row) {
-            line.addView(c.view, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                setMargins(dp(6), dp(6), dp(6), dp(6))
-            })
-        }
-        parent.addView(line)
-    }
-
-    private fun section(parent: LinearLayout, title: String) {
-        parent.addView(label(title, 14f, MUTED).apply {
-            gravity = Gravity.START
-            setPadding(dp(6), dp(22), 0, dp(6))
-        })
-    }
+    private val actions = mutableListOf<TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = BACKGROUND
         window.navigationBarColor = BACKGROUND
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(20), dp(14), dp(24))
-        }
-        root.addView(label("Smart Home", 28f, Color.WHITE).apply {
-            gravity = Gravity.START
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(6), 0, 0, 0)
-        })
-        status = label("", 14f, MUTED).apply {
-            gravity = Gravity.START
-            setPadding(dp(6), dp(4), 0, dp(12))
-        }
-        root.addView(status)
-        connectButton = pill("Connect", ACCENT) {
-            if (gatt == null) start() else disconnect("Disconnected")
-        }
-        root.addView(connectButton)
 
-        cards.add(card("Fan", R.drawable.ic_fan, Color.parseColor("#0E7490"), 1, true))
-        cards.add(card("Night Light", R.drawable.ic_bulb, Color.parseColor("#6D28D9"), 2, false))
-        for (n in 1..6) {
-            cards.add(card("Light $n", R.drawable.ic_bulb, Color.parseColor("#B45309"), n + 2, false))
+        val root = column().apply { setPadding(dp(16), dp(24), dp(16), dp(24)) }
+        root.addView(label("Smart Switch", 28f, Color.WHITE, true))
+        status = label("Not connected", 15f, MUTED, false)
+        root.addView(status, spaced(4))
+        connectButton = Button(this).apply {
+            text = "Connect"
+            textSize = 16f
+            isAllCaps = false
+            stateListAnimator = null
+            setTextColor(Color.WHITE)
+            background = rounded(ACCENT, 28)
+            setOnClickListener { if (gatt == null) start() else disconnect("Disconnected") }
         }
+        root.addView(connectButton, spaced(16, dp(56)))
 
-        section(root, "FAN AND NIGHT LIGHT")
-        addRow(root, cards.subList(0, 2))
-        section(root, "LIGHTS")
-        cards.subList(2, 8).chunked(2).forEach { addRow(root, it) }
+        // Relays 1 and 2
+        val main = card("Fan and night light")
+        main.addView(tileRow(1, 2), spaced(12))
+        root.addView(main, spaced(20))
 
-        val buttons = LinearLayout(this)
-        for ((text, on) in listOf("All lights on" to true, "All lights off" to false)) {
-            val b = pill(text, CARD) { for (ch in 3..8) send(ch, on) }
-            groupButtons.add(b)
-            buttons.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                setMargins(dp(6), dp(12), dp(6), 0)
-            })
-        }
-        root.addView(buttons)
+        // Relays 3 to 8, with their own all on / all off
+        val group = card("Lights")
+        for (ch in 3..7 step 2) group.addView(tileRow(ch, ch + 1), spaced(12))
+        val row = LinearLayout(this)
+        row.addView(action("All lights on") { (3..8).forEach { send(it, true) } }, half(true))
+        row.addView(action("All lights off") { (3..8).forEach { send(it, false) } }, half(false))
+        group.addView(row, spaced(16))
+        root.addView(group, spaced(16))
+
+        root.addView(action("Turn everything off") { send(0, false) }, spaced(16, dp(52)))
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(BACKGROUND)
             addView(root)
         })
-        show(byteArrayOf(0))
         setControls(false)
-        status.text = "Not connected"
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun rounded(color: Int, radius: Int) = RippleDrawable(
+        ColorStateList.valueOf(0x33FFFFFF),
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        },
+        null
+    )
+
+    private fun spaced(top: Int, height: Int = LinearLayout.LayoutParams.WRAP_CONTENT) =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height).apply {
+            topMargin = dp(top)
+        }
+
+    private fun half(left: Boolean, height: Int = dp(48)) =
+        LinearLayout.LayoutParams(0, height, 1f).apply {
+            if (left) rightMargin = dp(6) else leftMargin = dp(6)
+        }
+
+    private fun card(title: String) = column().apply {
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = GradientDrawable().apply {
+            setColor(CARD)
+            cornerRadius = dp(20).toFloat()
+        }
+        addView(label(title, 17f, Color.WHITE, true))
+    }
+
+    private fun tileRow(first: Int, second: Int) = LinearLayout(this).apply {
+        addView(tile(first), half(true, dp(128)))
+        addView(tile(second), half(false, dp(128)))
+    }
+
+    // Relay 1 is the fan, relay 2 the night light, relays 3-8 are lights 1-6
+    private fun nameOf(channel: Int) = when (channel) {
+        1 -> "Fan"
+        2 -> "Night Light"
+        else -> "Light ${channel - 2}"
+    }
+
+    private fun tile(channel: Int): View {
+        val icon = ImageView(this).apply {
+            setImageResource(if (channel == 1) R.drawable.ic_fan else R.drawable.ic_bulb)
+        }
+        val name = label(nameOf(channel), 16f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
+        val state = label("", 13f, MUTED, false).apply { gravity = Gravity.CENTER }
+        val view = column().apply {
+            gravity = Gravity.CENTER
+            addView(icon, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(name, spaced(8))
+            addView(state, spaced(2))
+            setOnClickListener { send(channel, mask and (1 shl (channel - 1)) == 0) }
+        }
+        val spin = if (channel != 1) null else
+            ObjectAnimator.ofFloat(icon, View.ROTATION, 0f, 360f).apply {
+                duration = 900
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+            }
+        val tile = Tile(view, icon, state, spin)
+        tiles[channel] = tile
+        paint(tile, channel)
+        return view
+    }
+
+    private fun action(title: String, onClick: () -> Unit) =
+        label(title, 15f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(TILE, 24)
+            setOnClickListener(View.OnClickListener { onClick() })
+            actions.add(this)
+        }
+
+    private fun paint(tile: Tile, channel: Int) {
+        val on = mask and (1 shl (channel - 1)) != 0
+        val onColor = when (channel) {
+            1 -> "#0E7490"      // fan: teal
+            2 -> "#6D28D9"      // night light: violet
+            else -> "#B45309"   // lights: amber
+        }
+        tile.view.background = rounded(if (on) Color.parseColor(onColor) else TILE, 16)
+        tile.icon.setColorFilter(if (on) Color.WHITE else MUTED)
+        tile.state.text = if (on) "On" else "Off"
+        tile.state.setTextColor(if (on) Color.WHITE else MUTED)
+        tile.spin?.let {
+            if (on && !it.isStarted) it.start()
+            if (!on) {
+                it.cancel()
+                tile.icon.rotation = 0f
+            }
+        }
     }
 
     private fun neededPermissions() =
@@ -308,17 +328,7 @@ class MainActivity : Activity() {
     private fun show(value: ByteArray) {
         if (value.isEmpty()) return
         mask = value[0].toInt() and 0xFF
-        cards.forEachIndexed { i, c ->
-            val on = mask and (1 shl i) != 0
-            c.view.background = rounded(if (on) c.onColor else CARD)
-            c.icon.setColorFilter(if (on) Color.WHITE else MUTED)
-            c.state.text = if (on) "On" else "Off"
-            c.state.setTextColor(if (on) Color.WHITE else MUTED)
-            c.spin?.let {
-                if (on && !it.isStarted) it.start()
-                if (!on) { it.cancel(); c.icon.rotation = 0f }
-            }
-        }
+        tiles.forEach { (channel, tile) -> paint(tile, channel) }
     }
 
     private fun send(channel: Int, on: Boolean) {
@@ -338,10 +348,9 @@ class MainActivity : Activity() {
     }
 
     private fun setControls(enabled: Boolean) {
-        val views = cards.map { it.view } + groupButtons
-        views.forEach {
+        (tiles.values.map { it.view } + actions).forEach {
             it.isEnabled = enabled
-            it.alpha = if (enabled) 1f else 0.45f
+            it.alpha = if (enabled) 1f else 0.4f
         }
     }
 
