@@ -7,13 +7,27 @@ import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.*
+import android.view.Gravity
+import android.view.View
 import android.widget.*
 import java.util.UUID
 
 private val SERVICE = UUID.fromString("7b1e0001-5c3a-4f1d-9a2b-3c4d5e6f7a80")
 private val SWITCH = UUID.fromString("7b1e0002-5c3a-4f1d-9a2b-3c4d5e6f7a80")
 private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+private val BACKGROUND = Color.parseColor("#0F1220")
+private val CARD = Color.parseColor("#1A1F33")
+private val TILE = Color.parseColor("#262D47")
+private val ACCENT = Color.parseColor("#3D7BFF")
+private val GREEN = Color.parseColor("#2ECC71")
+private val MUTED = Color.parseColor("#9AA3BF")
 
 @SuppressLint("MissingPermission") // permissions are checked in start()
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -25,49 +39,119 @@ class MainActivity : Activity() {
     private var characteristic: BluetoothGattCharacteristic? = null
     private val queue = ArrayDeque<ByteArray>()
     private var writing = false
-    private var refreshing = false
+    private var mask = 0 // relay states reported by the board
 
     private lateinit var status: TextView
     private lateinit var connectButton: Button
-    private val switches = mutableListOf<Switch>()
-    private val allButtons = mutableListOf<Button>()
+    private val tiles = mutableMapOf<Int, TextView>()
+    private val actions = mutableListOf<TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-        status = TextView(this).apply { textSize = 18f }
+        window.statusBarColor = BACKGROUND
+        window.navigationBarColor = BACKGROUND
+
+        val root = column().apply { setPadding(dp(16), dp(24), dp(16), dp(24)) }
+        root.addView(label("Smart Switch", 28f, Color.WHITE, true))
+        status = label("Not connected", 15f, MUTED, false)
+        root.addView(status, spaced(4))
         connectButton = Button(this).apply {
             text = "Connect"
+            textSize = 16f
+            isAllCaps = false
+            stateListAnimator = null
+            setTextColor(Color.WHITE)
+            background = rounded(ACCENT, 28)
             setOnClickListener { if (gatt == null) start() else disconnect("Disconnected") }
         }
-        root.addView(status)
-        root.addView(connectButton)
+        root.addView(connectButton, spaced(16, dp(56)))
 
-        for (ch in 1..8) {
-            val s = Switch(this).apply {
-                text = "Relay $ch"
-                textSize = 20f
-                setPadding(0, pad / 2, 0, pad / 2)
-                setOnCheckedChangeListener { _, on -> if (!refreshing) send(ch, on) }
-            }
-            switches.add(s)
-            root.addView(s)
-        }
-        for ((label, on) in listOf("All on" to true, "All off" to false)) {
-            val b = Button(this).apply {
-                text = label
-                setOnClickListener { send(0, on) }
-            }
-            allButtons.add(b)
-            root.addView(b)
-        }
-        setContentView(ScrollView(this).apply { addView(root) })
+        // Relays 1 and 2
+        val main = card("Main relays")
+        main.addView(tileRow(1, 2), spaced(12))
+        root.addView(main, spaced(20))
+
+        // Relays 3 to 8, with their own all on / all off
+        val group = card("Relays 3 to 8")
+        for (ch in 3..7 step 2) group.addView(tileRow(ch, ch + 1), spaced(12))
+        val row = LinearLayout(this)
+        row.addView(action("All on") { (3..8).forEach { send(it, true) } }, half(true))
+        row.addView(action("All off") { (3..8).forEach { send(it, false) } }, half(false))
+        group.addView(row, spaced(16))
+        root.addView(group, spaced(16))
+
+        root.addView(action("Turn everything off") { send(0, false) }, spaced(16, dp(52)))
+
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(BACKGROUND)
+            addView(root)
+        })
         setControls(false)
-        status.text = "Not connected"
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun rounded(color: Int, radius: Int) = RippleDrawable(
+        ColorStateList.valueOf(0x33FFFFFF),
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        },
+        null
+    )
+
+    private fun spaced(top: Int, height: Int = LinearLayout.LayoutParams.WRAP_CONTENT) =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height).apply {
+            topMargin = dp(top)
+        }
+
+    private fun half(left: Boolean, height: Int = dp(48)) =
+        LinearLayout.LayoutParams(0, height, 1f).apply {
+            if (left) rightMargin = dp(6) else leftMargin = dp(6)
+        }
+
+    private fun card(title: String) = column().apply {
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = GradientDrawable().apply {
+            setColor(CARD)
+            cornerRadius = dp(20).toFloat()
+        }
+        addView(label(title, 17f, Color.WHITE, true))
+    }
+
+    private fun tileRow(first: Int, second: Int) = LinearLayout(this).apply {
+        addView(tile(first), half(true, dp(92)))
+        addView(tile(second), half(false, dp(92)))
+    }
+
+    private fun tile(channel: Int) = label("", 16f, Color.WHITE, true).apply {
+        gravity = Gravity.CENTER
+        setOnClickListener { send(channel, mask and (1 shl (channel - 1)) == 0) }
+        tiles[channel] = this
+        paint(this, channel)
+    }
+
+    private fun action(title: String, onClick: () -> Unit) =
+        label(title, 15f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(TILE, 24)
+            setOnClickListener(View.OnClickListener { onClick() })
+            actions.add(this)
+        }
+
+    private fun paint(view: TextView, channel: Int) {
+        val on = mask and (1 shl (channel - 1)) != 0
+        view.text = "Relay $channel\n" + if (on) "ON" else "OFF"
+        view.background = rounded(if (on) ACCENT else TILE, 16)
     }
 
     private fun neededPermissions() =
@@ -191,15 +275,14 @@ class MainActivity : Activity() {
     private fun ready(value: ByteArray) {
         show(value)
         setControls(true)
-        status.text = "Connected"
+        status.text = "\u25CF Connected"
+        status.setTextColor(GREEN)
     }
 
     private fun show(value: ByteArray) {
         if (value.isEmpty()) return
-        val mask = value[0].toInt()
-        refreshing = true
-        switches.forEachIndexed { i, s -> s.isChecked = mask and (1 shl i) != 0 }
-        refreshing = false
+        mask = value[0].toInt() and 0xFF
+        tiles.forEach { (channel, view) -> paint(view, channel) }
     }
 
     private fun send(channel: Int, on: Boolean) {
@@ -219,8 +302,10 @@ class MainActivity : Activity() {
     }
 
     private fun setControls(enabled: Boolean) {
-        switches.forEach { it.isEnabled = enabled }
-        allButtons.forEach { it.isEnabled = enabled }
+        (tiles.values + actions).forEach {
+            it.isEnabled = enabled
+            it.alpha = if (enabled) 1f else 0.4f
+        }
     }
 
     private fun disconnect(message: String) {
@@ -232,6 +317,7 @@ class MainActivity : Activity() {
         writing = false
         setControls(false)
         status.text = message
+        status.setTextColor(MUTED)
         connectButton.text = "Connect"
     }
 
