@@ -92,7 +92,7 @@ class MainActivity : Activity() {
 
         // Relays 3 to 8, with their own all on / all off
         val group = card("Lights")
-        for (ch in 7 downTo 3 step 2) group.addView(tileRow(ch, ch + 1), spaced(12))
+        for (ch in 3..7 step 2) group.addView(tileRow(ch + 1, ch), spaced(12))
         val row = LinearLayout(this)
         row.addView(action("All lights on") { (3..8).forEach { send(it, true) } }, half(true))
         row.addView(action("All lights off") { (3..8).forEach { send(it, false) } }, half(false))
@@ -184,11 +184,11 @@ class MainActivity : Activity() {
         addView(tile(second), half(false, dp(128)))
     }
 
-    // Relay 1 is the fan, relay 2 the night light, relays 3-8 are lights 1-6
+    // Relay 1 is the fan, relay 2 the night light, relays 3-8 are lights 2,1,4,3,6,5
     private fun nameOf(channel: Int) = when (channel) {
         1 -> "Fan"
         2 -> "Night Light"
-        else -> "Light ${channel - 2}"
+        else -> "Light ${((channel - 3) xor 1) + 1}" // numbered left to right
     }
 
     private fun tile(channel: Int): View {
