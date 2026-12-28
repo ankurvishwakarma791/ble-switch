@@ -242,6 +242,8 @@ void setup() {
 
   commands = xQueueCreate(16, sizeof(Command));
   startBluetooth();
+
+  enableLoopWDT();   // restart the board if loop() stops running for a few seconds
 }
 
 void loop() {
